@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5f0">
+  <meta name="description" content="A private, browser-based PDF editor for replacing or removing English text from PDF pages.">
+  <title>PDF Text Editor — Faysal Digital</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../" aria-label="Faysal Digital home">
+      <span class="brand-mark">F</span>
+      <span>Faysal Digital <small>TOOLS</small></span>
+    </a>
+    <div class="privacy-note"><span class="privacy-dot"></span> Files stay on your device</div>
+  </header>
+
+  <main class="container">
+    <section class="intro">
+      <p class="eyebrow">PDF TOOL · ENGLISH TEXT</p>
+      <h1>Edit words inside a PDF.</h1>
+      <p class="subhead">Select a line of text, replace it or remove it, then export a clean PDF.</p>
+    </section>
+
+    <section class="upload-card" id="uploadCard">
+      <div class="upload-symbol" aria-hidden="true">↑</div>
+      <div class="upload-copy">
+        <h2>Open a PDF to get started</h2>
+        <p>Choose a text-based PDF from your computer. No account or upload is required.</p>
+      </div>
+      <label class="primary-button file-button">
+        <input id="fileInput" type="file" accept="application/pdf,.pdf">
+        <span>Choose PDF</span>
+      </label>
+      <p class="drop-hint">or drag and drop a PDF here</p>
+    </section>
+
+    <section class="editor hidden" id="editor">
+      <div class="editor-toolbar">
+        <div class="file-meta">
+          <span class="pdf-icon">PDF</span>
+          <div>
+            <strong id="fileName">document.pdf</strong>
+            <small id="pageCount">0 pages</small>
+          </div>
+        </div>
+        <div class="toolbar-actions">
+          <button class="button button-quiet" id="clearButton" type="button" disabled>Clear changes</button>
+          <button class="primary-button" id="downloadButton" type="button" disabled>Download edited PDF</button>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <aside class="edit-panel">
+          <div class="panel-heading">
+            <span class="step-number">01</span>
+            <div><h2>Select text</h2><p>Click a text line on the page.</p></div>
+          </div>
+          <div class="selection-box" id="selectionBox">
+            <span class="selection-empty">No text selected yet.</span>
+          </div>
+
+          <label class="field-label" for="replacementText">Replacement text</label>
+          <textarea id="replacementText" rows="4" placeholder="Type the new English text…" disabled></textarea>
+
+          <label class="field-label" for="fontChoice">Replacement font</label>
+          <select id="fontChoice" disabled>
+            <option value="Arial">Arial</option>
+            <option value="Georgia">Georgia</option>
+            <option value="'Times New Roman'">Times New Roman</option>
+            <option value="'Courier New'">Courier New</option>
+          </select>
+
+          <button class="primary-button action-button" id="replaceButton" type="button" disabled>Replace selected text</button>
+          <button class="danger-button action-button" id="deleteButton" type="button" disabled>Remove selected text</button>
+
+          <div class="panel-tip">
+            <strong>How it works</strong>
+            <p>Click a text line in the PDF, type the replacement, then choose Replace or Remove. The export permanently flattens the edited pages into the new PDF.</p>
+          </div>
+        </aside>
+
+        <section class="document-area" aria-label="PDF pages">
+          <div class="document-heading">
+            <div><span class="step-number">02</span><strong>Document preview</strong></div>
+            <span class="zoom-note">Click a line to select it</span>
+          </div>
+          <div id="pages" class="pages">
+            <div class="empty-pages">Your PDF pages will appear here.</div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div class="status" id="status" role="status" aria-live="polite">Ready. Choose a PDF to begin.</div>
+
+    <section class="help-grid">
+      <article><span>01</span><h3>Text-based PDFs</h3><p>Works best when you can select and copy text from the original PDF.</p></article>
+      <article><span>02</span><h3>Scanned documents</h3><p>Image-only scans are not supported yet. OCR will be added in a future version.</p></article>
+      <article><span>03</span><h3>Privacy first</h3><p>Your PDF is processed locally in this browser and is not sent to a server.</p></article>
+    </section>
+
+    <footer class="footer">
+      <span>PDF Text Editor</span>
+      <span>Built by <a href="https://faysaltalukder.github.io/faysaldigital/">Faysal Digital</a></span>
+    </footer>
+  </main>
+
+  <div class="loading hidden" id="loading" aria-live="polite">
+    <div class="spinner"></div>
+    <strong id="loadingText">Loading PDF…</strong>
+  </div>
+</body>
+</html>
