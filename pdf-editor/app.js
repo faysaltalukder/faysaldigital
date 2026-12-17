@@ -1,7 +1,10 @@
 (() => {
   "use strict";
 
+  const MAX_FILE_BYTES = 20 * 1024 * 1024;
+  const MAX_PAGES = 60;
   const RENDER_SCALE = 1.6;
+  const API_BASE = String(window.PDF_EDITOR_API_BASE || "").replace(/\/$/, "");
   const $ = (id) => document.getElementById(id);
 
   const fileInput = $("fileInput");
@@ -13,17 +16,24 @@
   const loadingText = $("loadingText");
   const selectionBox = $("selectionBox");
   const replacementText = $("replacementText");
-  const fontChoice = $("fontChoice");
   const replaceButton = $("replaceButton");
   const deleteButton = $("deleteButton");
   const downloadButton = $("downloadButton");
   const clearButton = $("clearButton");
+  const apiStatus = $("apiStatus");
 
-  let pdfDocument = null;
+  let sourceFile = null;
+  let sourceBytes = null;
+  let sourceDocument = null;
+  let previewDocument = null;
+  let analysis = null;
   let pageRecords = [];
+  let edits = [];
+  let editedPdfBlob = null;
   let selected = null;
   let selectedHit = null;
   let originalFileName = "document.pdf";
+  let busy = false;
 
   if (window.pdfjsLib) {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -35,9 +45,41 @@
     statusEl.classList.toggle("error", isError);
   }
 
-  function setLoading(show, message = "Loading PDF…") {
+  function setLoading(show, message = "Working…") {
     loadingText.textContent = message;
     loadingEl.classList.toggle("hidden", !show);
+    busy = show;
+    replaceButton.disabled = show || !selected;
+    deleteButton.disabled = show || !selected;
+    clearButton.disabled = show || edits.length === 0;
+    downloadButton.disabled = show || !editedPdfBlob;
+  }
+
+  function apiUrl(path) {
+    if (!API_BASE) throw new Error("The PDF processing service has not been configured yet.");
+    return `${API_BASE}${path}`;
+  }
+
+  async function checkApi() {
+    if (!API_BASE) {
+      apiStatus.textContent = "Processing service not configured";
+      apiStatus.classList.add("offline");
+      setStatus("The PDF processing service is not configured yet. Complete the one-time API deployment described in the project README.", true);
+      return false;
+    }
+    try {
+      const response = await fetch(apiUrl("/health"), { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      apiStatus.textContent = `Engine ready · ${payload.engine || "PDF"} ${payload.engine_version || ""}`;
+      apiStatus.classList.remove("offline");
+      return true;
+    } catch (error) {
+      apiStatus.textContent = "Processing service unavailable";
+      apiStatus.classList.add("offline");
+      setStatus("The PDF processing service is not reachable. It may still be deploying or waking from sleep. Refresh and try again.", true);
+      return false;
+    }
   }
 
   function clearSelection() {
@@ -47,114 +89,58 @@
     selectionBox.innerHTML = '<span class="selection-empty">No text selected yet.</span>';
     replacementText.value = "";
     replacementText.disabled = true;
-    fontChoice.disabled = true;
     replaceButton.disabled = true;
     deleteButton.disabled = true;
   }
 
-  function selectText(pageIndex, rect, text, fontSize, fontFamily, hitButton) {
+  function selectedKey(pageIndex, spanId) {
+    return `${pageIndex}:${spanId}`;
+  }
+
+  function selectText(pageIndex, span, hitButton) {
+    if (busy) return;
     if (selectedHit) selectedHit.classList.remove("selected");
-    selected = { pageIndex, rect, text, fontSize, fontFamily };
+    selected = {
+      pageIndex,
+      spanId: span.id,
+      text: span.text,
+      bbox: span.bbox,
+      font: span.font,
+      size: span.size,
+      color: span.color,
+      flags: span.flags
+    };
     selectedHit = hitButton;
-    fontChoice.value = "auto";
     selectedHit.classList.add("selected");
 
     selectionBox.innerHTML = "";
-    const label = document.createElement("div");
-    label.className = "selection-text";
-    label.textContent = text;
-    selectionBox.appendChild(label);
+    const textNode = document.createElement("div");
+    textNode.className = "selection-text";
+    textNode.textContent = span.text;
+    selectionBox.appendChild(textNode);
+
+    const meta = document.createElement("div");
+    meta.className = "selection-meta";
+    meta.textContent = `${span.font || "Unknown font"} · ${Number(span.size).toFixed(1)} pt · original font will be reused when possible`;
+    selectionBox.appendChild(meta);
 
     replacementText.disabled = false;
-    fontChoice.disabled = false;
     replaceButton.disabled = false;
     deleteButton.disabled = false;
     replacementText.value = "";
     replacementText.focus();
-    setStatus("Text selected. Enter replacement text or remove this line.");
-  }
-
-  function resolvePdfFont(name) {
-    const family = String(name || "").toLowerCase();
-    if (/courier|mono|typewriter/.test(family)) return '"Courier New", Courier, monospace';
-    if (/times|serif|georgia|garamond|cambria|palatino/.test(family)) return '"Times New Roman", Georgia, serif';
-    if (/arial|helvetica|sans|calibri|gothic/.test(family)) return 'Arial, Helvetica, sans-serif';
-    return 'Arial, Helvetica, sans-serif';
-  }
-
-  function sampleInkColor(record, rect) {
-    try {
-      const scale = RENDER_SCALE;
-      const x = Math.max(0, Math.floor(rect.x * scale));
-      const y = Math.max(0, Math.floor(rect.y * scale));
-      const width = Math.max(1, Math.min(record.canvas.width - x, Math.ceil(rect.w * scale)));
-      const height = Math.max(1, Math.min(record.canvas.height - y, Math.ceil(rect.h * scale)));
-      const data = record.canvas.getContext("2d").getImageData(x, y, width, height).data;
-      let red = 0, green = 0, blue = 0, count = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2];
-        const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        if (luminance < 150) {
-          red += r; green += g; blue += b; count += 1;
-        }
-      }
-      if (!count) return "#171717";
-      return `rgb(${Math.round(red / count)}, ${Math.round(green / count)}, ${Math.round(blue / count)})`;
-    } catch (_) {
-      return "#171717";
-    }
-  }
-
-  function paintEdits(record) {
-    const ctx = record.editCanvas.getContext("2d");
-    ctx.clearRect(0, 0, record.editCanvas.width, record.editCanvas.height);
-
-    for (const edit of record.edits) {
-      const scale = RENDER_SCALE;
-      const padding = 2.2 * scale;
-      const x = Math.max(0, edit.rect.x * scale - padding);
-      const y = Math.max(0, edit.rect.y * scale - padding);
-      const w = Math.min(record.editCanvas.width - x, edit.rect.w * scale + padding * 2);
-      const h = Math.min(record.editCanvas.height - y, edit.rect.h * scale + padding * 2);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x, y, w, h);
-
-      const newText = (edit.text || "").replace(/\s+/g, " ").trim();
-      if (!newText) continue;
-
-      // Keep the original PDF text size. Only horizontal fitting is used when
-      // replacement text is longer than the selected text run.
-      const fontSize = Math.max(5, edit.fontSize || 10);
-      const fontFamily = edit.fontFamily || "Arial, Helvetica, sans-serif";
-      const maxWidth = Math.max(8, edit.rect.w * scale - 2 * scale);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(
-        Math.max(0, edit.rect.x * scale - 1 * scale),
-        Math.max(0, edit.rect.y * scale - 1 * scale),
-        Math.min(record.editCanvas.width, edit.rect.w * scale + 2 * scale),
-        Math.min(record.editCanvas.height, edit.rect.h * scale + 2 * scale)
-      );
-      ctx.clip();
-      ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = edit.inkColor || "#171717";
-      ctx.font = `${fontSize * scale}px ${fontFamily}`;
-
-      const baseline = Number.isFinite(edit.baseline)
-        ? edit.baseline
-        : edit.rect.y + edit.rect.h * 0.82;
-
-      // Canvas maxWidth scales the line horizontally without reducing its height.
-      ctx.fillText(newText, edit.rect.x * scale, baseline * scale, maxWidth);
-      ctx.restore();
-    }
+    setStatus("Text selected. The backend will edit the original PDF text object, not draw over the page preview.");
   }
 
   function resetEditor() {
-    pdfDocument = null;
+    sourceFile = null;
+    sourceBytes = null;
+    sourceDocument = null;
+    previewDocument = null;
+    analysis = null;
     pageRecords = [];
+    edits = [];
+    editedPdfBlob = null;
     clearSelection();
     pagesEl.innerHTML = '<div class="empty-pages">Your PDF pages will appear here.</div>';
     editor.classList.add("hidden");
@@ -163,9 +149,52 @@
     clearButton.disabled = true;
   }
 
+  async function analyseWithBackend(file) {
+    const form = new FormData();
+    form.append("file", file, file.name || "document.pdf");
+    let response;
+    try {
+      response = await fetch(apiUrl("/analyze"), { method: "POST", body: form, cache: "no-store" });
+    } catch (error) {
+      throw new Error("Could not connect to the PDF processing service. It may be asleep or not deployed yet.");
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || `PDF analysis failed (HTTP ${response.status}).`);
+    if (!Array.isArray(result.pages)) throw new Error("The PDF processing service returned an unexpected analysis result.");
+    return result;
+  }
+
+  function makeHitLayer(record, pageAnalysis) {
+    const { displayScale, scaleX, scaleY, hitLayer, pageIndex } = record;
+    const alreadyEdited = new Set(edits.map((edit) => selectedKey(edit.page, edit.span_id)));
+
+    for (const span of pageAnalysis.spans || []) {
+      if (!span.editable || alreadyEdited.has(selectedKey(pageIndex, span.id))) continue;
+      const [x0, y0, x1, y1] = span.bbox;
+      const left = x0 * scaleX * displayScale;
+      const top = y0 * scaleY * displayScale;
+      const width = Math.max(5, (x1 - x0) * scaleX * displayScale);
+      const height = Math.max(6, (y1 - y0) * scaleY * displayScale);
+
+      const hit = document.createElement("button");
+      hit.type = "button";
+      hit.className = "text-hit";
+      hit.title = span.text;
+      hit.setAttribute("aria-label", `Select text: ${span.text}`);
+      hit.style.left = `${left}px`;
+      hit.style.top = `${top}px`;
+      hit.style.width = `${width}px`;
+      hit.style.height = `${height}px`;
+      hit.addEventListener("click", () => selectText(pageIndex, span, hit));
+      hitLayer.appendChild(hit);
+      record.hitButtons.push({ element: hit, span });
+    }
+  }
+
   async function renderPage(pageNumber) {
-    const page = await pdfDocument.getPage(pageNumber);
+    const page = await previewDocument.getPage(pageNumber);
     const baseViewport = page.getViewport({ scale: 1 });
+    const pageAnalysis = analysis.pages[pageNumber - 1];
     const availableWidth = Math.max(280, pagesEl.clientWidth - 26);
     const displayScale = Math.min(1, availableWidth / baseViewport.width);
     const displayWidth = baseViewport.width * displayScale;
@@ -173,10 +202,10 @@
 
     const card = document.createElement("article");
     card.className = "page-card";
-
     const label = document.createElement("div");
     label.className = "page-label";
-    label.textContent = `Page ${pageNumber}`;
+    const editableCount = (pageAnalysis.spans || []).filter((span) => span.editable).length;
+    label.textContent = `Page ${pageNumber} · ${editableCount} selectable text segments`;
 
     const stage = document.createElement("div");
     stage.className = "page-stage";
@@ -190,80 +219,35 @@
     canvas.style.width = "100%";
     canvas.style.height = "100%";
 
-    const editCanvas = document.createElement("canvas");
-    editCanvas.className = "edit-canvas";
-    editCanvas.width = canvas.width;
-    editCanvas.height = canvas.height;
-    editCanvas.style.width = "100%";
-    editCanvas.style.height = "100%";
-
     const hitLayer = document.createElement("div");
     hitLayer.className = "text-hit-layer";
-
-    stage.append(canvas, editCanvas, hitLayer);
+    stage.append(canvas, hitLayer);
     card.append(label, stage);
     pagesEl.appendChild(card);
 
     const ctx = canvas.getContext("2d", { alpha: false });
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
     await page.render({
       canvasContext: ctx,
       viewport: page.getViewport({ scale: RENDER_SCALE }),
       background: "rgb(255,255,255)"
     }).promise;
 
-    const record = {
-      pageNumber,
-      baseViewport,
-      canvas,
-      editCanvas,
-      hitLayer,
-      displayScale,
-      edits: [],
-      hitButtons: []
-    };
+    const scaleX = baseViewport.width / pageAnalysis.width;
+    const scaleY = baseViewport.height / pageAnalysis.height;
+    const record = { pageNumber, pageIndex: pageNumber - 1, baseViewport, canvas, hitLayer, displayScale, scaleX, scaleY, hitButtons: [] };
     pageRecords.push(record);
+    if (pageAnalysis.rotation === 0 && page.rotation === 0) makeHitLayer(record, pageAnalysis);
+  }
 
-    const textContent = await page.getTextContent();
-    for (const item of textContent.items) {
-      if (!item.str || !item.str.trim() || !item.transform) continue;
-
-      const tx = pdfjsLib.Util.transform(baseViewport.transform, item.transform);
-      const fontHeight = Math.hypot(tx[2], tx[3]);
-      if (!Number.isFinite(fontHeight) || fontHeight < 2) continue;
-
-      const fontStyle = textContent.styles && textContent.styles[item.fontName]
-        ? textContent.styles[item.fontName]
-        : {};
-      const detectedFont = resolvePdfFont(fontStyle.fontFamily);
-      const rect = {
-        x: Math.max(0, tx[4]),
-        y: Math.max(0, tx[5] - fontHeight * 1.03),
-        w: Math.max(3, item.width),
-        h: Math.max(4, fontHeight * 1.28),
-        baseline: tx[5]
-      };
-      rect.w = Math.min(rect.w, Math.max(0, baseViewport.width - rect.x));
-      rect.h = Math.min(rect.h, Math.max(0, baseViewport.height - rect.y));
-      if (rect.w <= 1 || rect.h <= 1) continue;
-
-      const hit = document.createElement("button");
-      hit.type = "button";
-      hit.className = "text-hit";
-      hit.title = item.str;
-      hit.setAttribute("data-rect", JSON.stringify(rect));
-      hit.setAttribute("aria-label", `Select text: ${item.str}`);
-      hit.style.left = `${rect.x * displayScale}px`;
-      hit.style.top = `${rect.y * displayScale}px`;
-      hit.style.width = `${Math.max(4, rect.w * displayScale)}px`;
-      hit.style.height = `${Math.max(5, rect.h * displayScale)}px`;
-      hit.addEventListener("click", () => {
-        selectText(pageNumber - 1, rect, item.str, fontHeight, detectedFont, hit);
-      });
-      hitLayer.appendChild(hit);
-      record.hitButtons.push(hit);
+  async function renderAllPages() {
+    pageRecords = [];
+    pagesEl.innerHTML = "";
+    for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
+      loadingText.textContent = `Rendering page ${pageNumber} of ${previewDocument.numPages}…`;
+      await renderPage(pageNumber);
+    }
+    if (!pagesEl.children.length) {
+      pagesEl.innerHTML = '<div class="empty-pages">No pages could be displayed.</div>';
     }
   }
 
@@ -273,143 +257,170 @@
       setStatus("Please choose a PDF file.", true);
       return;
     }
-    if (file.size > 50 * 1024 * 1024) {
-      setStatus("This first version supports PDFs up to 50 MB. Please choose a smaller file.", true);
+    if (file.size > MAX_FILE_BYTES) {
+      setStatus("The current limit is 20 MB per PDF. Please choose a smaller file.", true);
       return;
     }
-    if (!window.pdfjsLib || !window.jspdf) {
-      setStatus("The PDF libraries could not load. Check your internet connection and refresh the page.", true);
+    if (!window.pdfjsLib) {
+      setStatus("The PDF preview library did not load. Check your internet connection and refresh.", true);
       return;
     }
 
     resetEditor();
+    sourceFile = file;
     originalFileName = file.name;
     $("fileName").textContent = file.name;
-    setLoading(true, "Reading PDF…");
-    setStatus("Opening your PDF…");
+    setLoading(true, "Opening your PDF…");
+    setStatus("Reading the PDF locally and analysing its original text objects…");
 
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      pdfDocument = await pdfjsLib.getDocument({ data: bytes }).promise;
-      if (pdfDocument.numPages > 80) {
-        throw new Error("This first version is limited to 80 pages to keep browser memory use manageable.");
+      if (!API_BASE) throw new Error("The PDF processing service has not been configured. Follow the one-time Render deployment steps in the project README.");
+      sourceBytes = new Uint8Array(await file.arrayBuffer());
+      sourceDocument = await pdfjsLib.getDocument({ data: sourceBytes.slice() }).promise;
+      if (sourceDocument.numPages > MAX_PAGES) {
+        throw new Error(`This version supports up to ${MAX_PAGES} pages per PDF.`);
+      }
+      analysis = await analyseWithBackend(file);
+      if (analysis.page_count !== sourceDocument.numPages || analysis.pages.length !== sourceDocument.numPages) {
+        throw new Error("The preview and editing service disagree about the number of PDF pages. Please try another PDF.");
+      }
+      for (let i = 0; i < analysis.pages.length; i += 1) {
+        if (analysis.pages[i].rotation !== 0) {
+          analysis.pages[i].spans = analysis.pages[i].spans.map((span) => ({ ...span, editable: false }));
+        }
       }
 
-      pagesEl.innerHTML = "";
+      previewDocument = sourceDocument;
+      edits = [];
+      editedPdfBlob = null;
       editor.classList.remove("hidden");
       uploadCard.classList.add("hidden");
-      $("pageCount").textContent = `${pdfDocument.numPages} ${pdfDocument.numPages === 1 ? "page" : "pages"}`;
-
-      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
-        loadingText.textContent = `Rendering page ${pageNumber} of ${pdfDocument.numPages}…`;
-        await renderPage(pageNumber);
-      }
-
-      downloadButton.disabled = false;
-      clearButton.disabled = false;
-      setStatus("PDF ready. Click a line of English text to select it.");
+      $("pageCount").textContent = `${sourceDocument.numPages} ${sourceDocument.numPages === 1 ? "page" : "pages"}`;
+      await renderAllPages();
+      downloadButton.disabled = true;
+      clearButton.disabled = true;
+      const selectable = analysis.pages.reduce((sum, page) => sum + page.spans.filter((span) => span.editable).length, 0);
+      setStatus(selectable
+        ? `PDF ready. ${selectable} selectable text segments found. Click the text you want to change.`
+        : "No editable horizontal text was found. This may be a scanned PDF or contain outlined text.", !selectable);
     } catch (error) {
-      resetEditor();
       console.error(error);
-      setStatus(error && error.message ? error.message : "Could not open this PDF. It may be damaged or password protected.", true);
+      resetEditor();
+      setStatus(error && error.message ? error.message : "Could not open this PDF.", true);
     } finally {
       setLoading(false);
       fileInput.value = "";
     }
   }
 
-  function applyEdit(text) {
-    if (!selected) return;
-    const pageRecord = pageRecords[selected.pageIndex];
-    if (!pageRecord) return;
+  async function requestEditedPdf(nextEdits) {
+    if (!sourceFile) throw new Error("Please open a PDF first.");
+    const form = new FormData();
+    form.append("file", sourceFile, sourceFile.name || "document.pdf");
+    form.append("edits_json", JSON.stringify(nextEdits));
 
-    const chosenFont = fontChoice.value === "auto"
-      ? selected.fontFamily
-      : fontChoice.value;
-    pageRecord.edits.push({
-      rect: { ...selected.rect },
-      text,
-      fontSize: selected.fontSize,
-      baseline: selected.rect.baseline,
-      fontFamily: chosenFont || "Arial, Helvetica, sans-serif",
-      inkColor: sampleInkColor(pageRecord, selected.rect)
-    });
-
-    if (selectedHit) selectedHit.classList.add("edited");
-    paintEdits(pageRecord);
-    clearSelection();
-    clearButton.disabled = false;
-    setStatus(text ? "Replacement applied. You can select another line or download the PDF." : "Selected text removed.");
-  }
-
-  function clearAllChanges() {
-    for (const record of pageRecords) {
-      record.edits = [];
-      for (const hit of record.hitButtons) hit.classList.remove("edited");
-      paintEdits(record);
+    let response;
+    try {
+      response = await fetch(apiUrl("/edit"), { method: "POST", body: form, cache: "no-store" });
+    } catch (error) {
+      throw new Error("Could not connect to the PDF processor. Check the API service and try again.");
     }
-    clearSelection();
-    setStatus("All edits have been cleared.");
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.detail || `PDF editing failed (HTTP ${response.status}).`);
+    }
+    const blob = await response.blob();
+    if (!blob.size || blob.type !== "application/pdf") throw new Error("The editing service returned an invalid PDF.");
+    return { blob, warnings: response.headers.get("X-PDF-Editor-Warnings") || "" };
   }
 
-  async function downloadEditedPdf() {
-    if (!pageRecords.length || !window.jspdf) return;
-    setLoading(true, "Preparing your edited PDF…");
-    downloadButton.disabled = true;
+  async function applyEdit(text) {
+    if (!selected || busy) return;
+    const cleanText = String(text || "").trim();
+    const nextEdits = [...edits, { page: selected.pageIndex, span_id: selected.spanId, text: cleanText }];
+    const selectionLabel = selected.text;
+    setLoading(true, "Editing the original PDF text…");
+    setStatus("The server is removing the selected text object and inserting replacement text into the original PDF…");
 
     try {
-      const { jsPDF } = window.jspdf;
-      const first = pageRecords[0];
-      const firstWidth = first.baseViewport.width;
-      const firstHeight = first.baseViewport.height;
-      const output = new jsPDF({
-        unit: "pt",
-        format: [firstWidth, firstHeight],
-        orientation: firstWidth > firstHeight ? "landscape" : "portrait",
-        compress: true,
-        putOnlyUsedFonts: true
-      });
-
-      for (let index = 0; index < pageRecords.length; index += 1) {
-        const record = pageRecords[index];
-        loadingText.textContent = `Preparing page ${index + 1} of ${pageRecords.length}…`;
-
-        const merged = document.createElement("canvas");
-        merged.width = record.canvas.width;
-        merged.height = record.canvas.height;
-        const ctx = merged.getContext("2d", { alpha: false });
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, merged.width, merged.height);
-        ctx.drawImage(record.canvas, 0, 0);
-        ctx.drawImage(record.editCanvas, 0, 0);
-
-        const image = merged.toDataURL("image/jpeg", 0.96);
-        const width = record.baseViewport.width;
-        const height = record.baseViewport.height;
-
-        if (index > 0) output.addPage([width, height], width > height ? "landscape" : "portrait");
-        output.addImage(image, "JPEG", 0, 0, width, height, undefined, "FAST");
-        merged.width = 1;
-        merged.height = 1;
-      }
-
-      const safeName = originalFileName.replace(/\.pdf$/i, "").replace(/[^a-z0-9-_ ]/gi, "").trim() || "document";
-      output.save(`${safeName}-edited.pdf`);
-      setStatus("Your edited PDF has been downloaded.");
+      const result = await requestEditedPdf(nextEdits);
+      const outputBytes = new Uint8Array(await result.blob.arrayBuffer());
+      const nextPreview = await pdfjsLib.getDocument({ data: outputBytes }).promise;
+      edits = nextEdits;
+      editedPdfBlob = result.blob;
+      previewDocument = nextPreview;
+      clearSelection();
+      await renderAllPages();
+      clearButton.disabled = false;
+      downloadButton.disabled = false;
+      const message = cleanText
+        ? `Replaced “${selectionLabel.slice(0, 55)}${selectionLabel.length > 55 ? "…" : ""}” in the original PDF.`
+        : `Removed “${selectionLabel.slice(0, 55)}${selectionLabel.length > 55 ? "…" : ""}” from the original PDF.`;
+      setStatus(result.warnings ? `${message} Note: ${result.warnings}` : `${message} Review the preview, then download the edited PDF.`, Boolean(result.warnings));
     } catch (error) {
       console.error(error);
-      setStatus("The PDF could not be exported. Try a smaller document or refresh and try again.", true);
+      setStatus(error && error.message ? error.message : "The PDF could not be edited.", true);
     } finally {
       setLoading(false);
-      downloadButton.disabled = false;
+    }
+  }
+
+  async function clearAllChanges() {
+    if (!edits.length || busy) return;
+    setLoading(true, "Restoring the original PDF…");
+    try {
+      edits = [];
+      editedPdfBlob = null;
+      previewDocument = sourceDocument;
+      clearSelection();
+      await renderAllPages();
+      clearButton.disabled = true;
+      downloadButton.disabled = true;
+      setStatus("All changes have been cleared. The original PDF is restored.");
+    } catch (error) {
+      setStatus("Could not restore the original preview. Please reopen the PDF.", true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function downloadEditedPdf() {
+    if (!editedPdfBlob || busy) return;
+    const url = URL.createObjectURL(editedPdfBlob);
+    const anchor = document.createElement("a");
+    const safeName = originalFileName.replace(/\.pdf$/i, "").replace(/[^a-z0-9-_ ]/gi, "").trim() || "document";
+    anchor.href = url;
+    anchor.download = `${safeName}-edited.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    setStatus("The edited PDF has been downloaded. Its text remains selectable.");
+  }
+
+  function rerenderHitBoxes() {
+    for (const record of pageRecords) {
+      const availableWidth = Math.max(280, pagesEl.clientWidth - 26);
+      const displayScale = Math.min(1, availableWidth / record.baseViewport.width);
+      const stage = record.canvas.parentElement;
+      record.displayScale = displayScale;
+      stage.style.width = `${record.baseViewport.width * displayScale}px`;
+      stage.style.height = `${record.baseViewport.height * displayScale}px`;
+      for (const item of record.hitButtons) {
+        const [x0, y0, x1, y1] = item.span.bbox;
+        item.element.style.left = `${x0 * record.scaleX * displayScale}px`;
+        item.element.style.top = `${y0 * record.scaleY * displayScale}px`;
+        item.element.style.width = `${Math.max(5, (x1 - x0) * record.scaleX * displayScale)}px`;
+        item.element.style.height = `${Math.max(6, (y1 - y0) * record.scaleY * displayScale)}px`;
+      }
     }
   }
 
   fileInput.addEventListener("change", (event) => openPdf(event.target.files && event.target.files[0]));
   replaceButton.addEventListener("click", () => {
-    const text = replacementText.value.trim();
-    if (!text) {
-      setStatus("Type the replacement text first.", true);
+    const text = replacementText.value;
+    if (!String(text || "").trim()) {
+      setStatus("Type replacement text first. To remove the selected text, use the Remove button.", true);
       replacementText.focus();
       return;
     }
@@ -430,27 +441,9 @@
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (file) openPdf(file);
   });
-
   window.addEventListener("resize", () => {
-    if (!pageRecords.length) return;
-    for (const record of pageRecords) {
-      const availableWidth = Math.max(280, pagesEl.clientWidth - 26);
-      const displayScale = Math.min(1, availableWidth / record.baseViewport.width);
-      const stage = record.canvas.parentElement;
-      record.displayScale = displayScale;
-      stage.style.width = `${record.baseViewport.width * displayScale}px`;
-      stage.style.height = `${record.baseViewport.height * displayScale}px`;
-      for (const hit of record.hitButtons) {
-        const original = hit.getAttribute("data-rect");
-        if (original) {
-          const rect = JSON.parse(original);
-          hit.style.left = `${rect.x * displayScale}px`;
-          hit.style.top = `${rect.y * displayScale}px`;
-          hit.style.width = `${Math.max(4, rect.w * displayScale)}px`;
-          hit.style.height = `${Math.max(5, rect.h * displayScale)}px`;
-        }
-      }
-    }
+    if (pageRecords.length) rerenderHitBoxes();
   });
 
+  checkApi();
 })();
