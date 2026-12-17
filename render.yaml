@@ -1,4 +1,4 @@
-aml
+yaml
 services:
   - type: web
     name: faysaldigital-pdf-editor-api
