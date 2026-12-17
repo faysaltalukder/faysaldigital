@@ -31,12 +31,10 @@
       <div class="upload-symbol" aria-hidden="true">↑</div>
       <div class="upload-copy">
         <h2>Open a PDF to get started</h2>
-        <p>Choose a text-based PDF from your computer. No account or upload is required.</p>
+        <p>Choose a PDF from your computer. It is previewed in your browser and sent to the temporary processing service only when the service is available.</p>
       </div>
-      <label class="primary-button file-button">
-        <input id="fileInput" type="file" accept="application/pdf,.pdf">
-        <span>Choose PDF</span>
-      </label>
+      <button class="primary-button file-button" id="chooseFileButton" type="button">Choose PDF</button>
+      <input id="fileInput" class="file-input-hidden" type="file" accept=".pdf,application/pdf">
       <p class="drop-hint">or drag and drop a PDF here</p>
     </section>
 
@@ -98,7 +96,7 @@
 
     <section class="help-grid">
       <article><span>01</span><h3>Selectable text</h3><p>Works with horizontal text objects in text-based PDFs. Scanned-image text is not editable yet.</p></article>
-      <article><span>02</span><h3>Scanned documents</h3><p>Image-only scans are not supported yet. OCR will be added in a future version.</p></article>
+      <article><span>02</span><h3>Scanned documents</h3><p>Image-only scans cannot be edited as text. OCR is not included yet.</p></article>
       <article><span>03</span><h3>Privacy first</h3><p>Your PDF is sent temporarily to the PDF processing service. Files are processed in memory and are not saved to a database or permanent disk.</p></article>
     </section>
 
