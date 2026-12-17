@@ -8,6 +8,7 @@
   const $ = (id) => document.getElementById(id);
 
   const fileInput = $("fileInput");
+  const chooseFileButton = $("chooseFileButton");
   const uploadCard = $("uploadCard");
   const editor = $("editor");
   const pagesEl = $("pages");
@@ -34,6 +35,7 @@
   let selectedHit = null;
   let originalFileName = "document.pdf";
   let busy = false;
+  let backendAvailable = false;
 
   if (window.pdfjsLib) {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -55,6 +57,16 @@
     downloadButton.disabled = show || !editedPdfBlob;
   }
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 18000) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   function apiUrl(path) {
     if (!API_BASE) throw new Error("The PDF processing service has not been configured yet.");
     return `${API_BASE}${path}`;
@@ -68,16 +80,18 @@
       return false;
     }
     try {
-      const response = await fetch(apiUrl("/health"), { cache: "no-store" });
+      const response = await fetchWithTimeout(apiUrl("/health"), { cache: "no-store" }, 12000);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = await response.json();
       apiStatus.textContent = `Engine ready · ${payload.engine || "PDF"} ${payload.engine_version || ""}`;
       apiStatus.classList.remove("offline");
+      backendAvailable = true;
       return true;
     } catch (error) {
-      apiStatus.textContent = "Processing service unavailable";
+      apiStatus.textContent = "Preview available · editing service offline";
       apiStatus.classList.add("offline");
-      setStatus("The PDF processing service is not reachable. It may still be deploying or waking from sleep. Refresh and try again.", true);
+      backendAvailable = false;
+      setStatus("The PDF preview is available. Editing needs the separate PDF processing service to be deployed and online.", true);
       return false;
     }
   }
@@ -154,7 +168,7 @@
     form.append("file", file, file.name || "document.pdf");
     let response;
     try {
-      response = await fetch(apiUrl("/analyze"), { method: "POST", body: form, cache: "no-store" });
+      response = await fetchWithTimeout(apiUrl("/analyze"), { method: "POST", body: form, cache: "no-store" }, 25000);
     } catch (error) {
       throw new Error("Could not connect to the PDF processing service. It may be asleep or not deployed yet.");
     }
@@ -274,20 +288,46 @@
     setStatus("Reading the PDF locally and analysing its original text objects…");
 
     try {
-      if (!API_BASE) throw new Error("The PDF processing service has not been configured. Follow the one-time Render deployment steps in the project README.");
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       sourceDocument = await pdfjsLib.getDocument({ data: sourceBytes.slice() }).promise;
       if (sourceDocument.numPages > MAX_PAGES) {
         throw new Error(`This version supports up to ${MAX_PAGES} pages per PDF.`);
       }
-      analysis = await analyseWithBackend(file);
-      if (analysis.page_count !== sourceDocument.numPages || analysis.pages.length !== sourceDocument.numPages) {
-        throw new Error("The preview and editing service disagree about the number of PDF pages. Please try another PDF.");
-      }
-      for (let i = 0; i < analysis.pages.length; i += 1) {
-        if (analysis.pages[i].rotation !== 0) {
-          analysis.pages[i].spans = analysis.pages[i].spans.map((span) => ({ ...span, editable: false }));
+
+      let analysisError = null;
+      try {
+        analysis = await analyseWithBackend(file);
+        if (analysis.page_count !== sourceDocument.numPages || analysis.pages.length !== sourceDocument.numPages) {
+          throw new Error("The preview and editing service disagree about the number of PDF pages.");
         }
+        backendAvailable = true;
+        apiStatus.textContent = "PDF editing service ready";
+        apiStatus.classList.remove("offline");
+        for (let i = 0; i < analysis.pages.length; i += 1) {
+          if (analysis.pages[i].rotation !== 0) {
+            analysis.pages[i].spans = analysis.pages[i].spans.map((span) => ({ ...span, editable: false }));
+          }
+        }
+      } catch (error) {
+        analysisError = error;
+        backendAvailable = false;
+        apiStatus.textContent = "Preview available · editing service offline";
+        apiStatus.classList.add("offline");
+        // Keep the file open for local preview even when the Python service is
+        // missing, sleeping, or not yet deployed. Do not discard the user's PDF.
+        const fallbackPages = [];
+        for (let pageNumber = 1; pageNumber <= sourceDocument.numPages; pageNumber += 1) {
+          const page = await sourceDocument.getPage(pageNumber);
+          const viewport = page.getViewport({ scale: 1 });
+          fallbackPages.push({
+            page: pageNumber - 1,
+            width: viewport.width,
+            height: viewport.height,
+            rotation: page.rotate || 0,
+            spans: []
+          });
+        }
+        analysis = { page_count: sourceDocument.numPages, pages: fallbackPages, warnings: [] };
       }
 
       previewDocument = sourceDocument;
@@ -299,10 +339,15 @@
       await renderAllPages();
       downloadButton.disabled = true;
       clearButton.disabled = true;
-      const selectable = analysis.pages.reduce((sum, page) => sum + page.spans.filter((span) => span.editable).length, 0);
-      setStatus(selectable
-        ? `PDF ready. ${selectable} selectable text segments found. Click the text you want to change.`
-        : "No editable horizontal text was found. This may be a scanned PDF or contain outlined text.", !selectable);
+
+      if (analysisError) {
+        setStatus(`PDF opened successfully for preview. Editing is temporarily unavailable because the processing service could not be reached: ${analysisError.message} Deploy or wake the Render service, then refresh this page to edit.`, true);
+      } else {
+        const selectable = analysis.pages.reduce((sum, page) => sum + page.spans.filter((span) => span.editable).length, 0);
+        setStatus(selectable
+          ? `PDF ready. ${selectable} selectable text segments found. Click the text you want to change.`
+          : "No editable horizontal text was found. This may be a scanned PDF or contain outlined text.", !selectable);
+      }
     } catch (error) {
       console.error(error);
       resetEditor();
@@ -416,6 +461,10 @@
     }
   }
 
+  chooseFileButton.addEventListener("click", () => {
+    fileInput.value = "";
+    fileInput.click();
+  });
   fileInput.addEventListener("change", (event) => openPdf(event.target.files && event.target.files[0]));
   replaceButton.addEventListener("click", () => {
     const text = replacementText.value;
