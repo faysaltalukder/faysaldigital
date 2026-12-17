@@ -8,7 +8,6 @@
   const $ = (id) => document.getElementById(id);
 
   const fileInput = $("fileInput");
-  const chooseFileButton = $("chooseFileButton");
   const uploadCard = $("uploadCard");
   const editor = $("editor");
   const pagesEl = $("pages");
@@ -461,10 +460,6 @@
     }
   }
 
-  chooseFileButton.addEventListener("click", () => {
-    fileInput.value = "";
-    fileInput.click();
-  });
   fileInput.addEventListener("change", (event) => openPdf(event.target.files && event.target.files[0]));
   replaceButton.addEventListener("click", () => {
     const text = replacementText.value;
