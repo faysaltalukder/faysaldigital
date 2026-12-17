@@ -8,7 +8,7 @@
   <title>PDF Text Editor — Faysal Digital</title>
   <link rel="stylesheet" href="./styles.css">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="./config.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -17,7 +17,7 @@
       <span class="brand-mark">F</span>
       <span>Faysal Digital <small>TOOLS</small></span>
     </a>
-    <div class="privacy-note"><span class="privacy-dot"></span> Files stay on your device</div>
+    <div class="privacy-note"><span class="privacy-dot"></span><span id="apiStatus">Checking PDF processing service…</span></div>
   </header>
 
   <main class="container">
@@ -68,14 +68,10 @@
           <label class="field-label" for="replacementText">Replacement text</label>
           <textarea id="replacementText" rows="4" placeholder="Type the new English text…" disabled></textarea>
 
-          <label class="field-label" for="fontChoice">Replacement font</label>
-          <select id="fontChoice" disabled>
-            <option value="auto">Match detected PDF font (recommended)</option>
-            <option value="Arial">Arial</option>
-            <option value="Georgia">Georgia</option>
-            <option value="'Times New Roman'">Times New Roman</option>
-            <option value="'Courier New'">Courier New</option>
-          </select>
+          <div class="font-match" id="fontInfo">
+            <strong>Original PDF font</strong>
+            <p>After selecting text, the editor will try to reuse the font resource already embedded in your PDF.</p>
+          </div>
 
           <button class="primary-button action-button" id="replaceButton" type="button" disabled>Replace selected text</button>
           <button class="danger-button action-button" id="deleteButton" type="button" disabled>Remove selected text</button>
@@ -101,9 +97,9 @@
     <div class="status" id="status" role="status" aria-live="polite">Ready. Choose a PDF to begin.</div>
 
     <section class="help-grid">
-      <article><span>01</span><h3>Text-based PDFs</h3><p>Works best when you can select and copy text from the original PDF.</p></article>
+      <article><span>01</span><h3>Selectable text</h3><p>Works with horizontal text objects in text-based PDFs. Scanned-image text is not editable yet.</p></article>
       <article><span>02</span><h3>Scanned documents</h3><p>Image-only scans are not supported yet. OCR will be added in a future version.</p></article>
-      <article><span>03</span><h3>Privacy first</h3><p>Your PDF is processed locally in this browser and is not sent to a server.</p></article>
+      <article><span>03</span><h3>Privacy first</h3><p>Your PDF is sent temporarily to the PDF processing service. Files are processed in memory and are not saved to a database or permanent disk.</p></article>
     </section>
 
     <footer class="footer">
