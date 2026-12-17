@@ -123,3 +123,46 @@ textarea:disabled, select:disabled { background: #f6f5f2; color: #999; }
   .toolbar-actions .button, .toolbar-actions .primary-button { padding: 0 9px; font-size: 10px; }
   .zoom-note { display: none; }
 }
+
+/* PDF Editor v2: status and original-font metadata */
+.font-match {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f8f7f3;
+}
+.font-match strong {
+  display: block;
+  color: #55574f;
+  font-size: 11px;
+}
+.font-match p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.selection-meta {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: #8b6b52;
+  font-size: 9px;
+  line-height: 1.5;
+}
+#apiStatus {
+  color: #62645c;
+  font-size: 11px;
+}
+#apiStatus.offline {
+  color: var(--danger);
+}
+.privacy-note:has(#apiStatus.offline) .privacy-dot {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px #f8e8e5;
+}
+.text-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
