@@ -31,8 +31,8 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 46px); letter-spacing: -.055em; line
 .upload-symbol { width: 43px; height: 43px; border-radius: 13px; display: grid; place-items: center; background: var(--soft-accent); color: var(--accent-dark); font-size: 26px; font-weight: 400; }
 .upload-copy h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
 .upload-copy p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.file-button { display: inline-flex; border: 0; cursor: pointer; }
-.file-input-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.file-button { display: inline-flex; border: 0; cursor: pointer; position: relative; }
+.file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .drop-hint { margin: 0; color: #96978f; font-size: 11px; }
 .primary-button, .button, .danger-button { min-height: 39px; padding: 0 15px; border: 1px solid transparent; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; text-decoration: none; transition: background .15s, border-color .15s, transform .15s; }
 .primary-button { color: white; background: var(--accent); }
