@@ -33,8 +33,10 @@
         <h2>Open a PDF to get started</h2>
         <p>Choose a PDF from your computer. The file opens for preview in your browser; text editing needs the online processing service.</p>
       </div>
-      <label class="primary-button file-button" for="fileInput">Choose PDF</label>
-      <input id="fileInput" class="file-input-hidden" type="file" accept=".pdf,application/pdf">
+      <label class="primary-button file-button">
+        <input id="fileInput" type="file" accept="application/pdf,.pdf">
+        <span>Choose PDF</span>
+      </label>
       <p class="drop-hint">or drag and drop a PDF here</p>
     </section>
 
