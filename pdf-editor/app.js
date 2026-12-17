@@ -52,10 +52,11 @@
     deleteButton.disabled = true;
   }
 
-  function selectText(pageIndex, rect, text, fontSize, hitButton) {
+  function selectText(pageIndex, rect, text, fontSize, fontFamily, hitButton) {
     if (selectedHit) selectedHit.classList.remove("selected");
-    selected = { pageIndex, rect, text, fontSize };
+    selected = { pageIndex, rect, text, fontSize, fontFamily };
     selectedHit = hitButton;
+    fontChoice.value = "auto";
     selectedHit.classList.add("selected");
 
     selectionBox.innerHTML = "";
@@ -71,6 +72,37 @@
     replacementText.value = "";
     replacementText.focus();
     setStatus("Text selected. Enter replacement text or remove this line.");
+  }
+
+  function resolvePdfFont(name) {
+    const family = String(name || "").toLowerCase();
+    if (/courier|mono|typewriter/.test(family)) return '"Courier New", Courier, monospace';
+    if (/times|serif|georgia|garamond|cambria|palatino/.test(family)) return '"Times New Roman", Georgia, serif';
+    if (/arial|helvetica|sans|calibri|gothic/.test(family)) return 'Arial, Helvetica, sans-serif';
+    return 'Arial, Helvetica, sans-serif';
+  }
+
+  function sampleInkColor(record, rect) {
+    try {
+      const scale = RENDER_SCALE;
+      const x = Math.max(0, Math.floor(rect.x * scale));
+      const y = Math.max(0, Math.floor(rect.y * scale));
+      const width = Math.max(1, Math.min(record.canvas.width - x, Math.ceil(rect.w * scale)));
+      const height = Math.max(1, Math.min(record.canvas.height - y, Math.ceil(rect.h * scale)));
+      const data = record.canvas.getContext("2d").getImageData(x, y, width, height).data;
+      let red = 0, green = 0, blue = 0, count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        if (luminance < 150) {
+          red += r; green += g; blue += b; count += 1;
+        }
+      }
+      if (!count) return "#171717";
+      return `rgb(${Math.round(red / count)}, ${Math.round(green / count)}, ${Math.round(blue / count)})`;
+    } catch (_) {
+      return "#171717";
+    }
   }
 
   function paintEdits(record) {
@@ -91,29 +123,31 @@
       const newText = (edit.text || "").replace(/\s+/g, " ").trim();
       if (!newText) continue;
 
-      let fontSize = Math.max(5, Math.min(edit.fontSize || 10, edit.rect.h * 0.88));
-      const fontFamily = edit.fontFamily || "Arial";
-      const maxWidth = Math.max(8, edit.rect.w * scale - 8 * scale);
-
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#171717";
-      ctx.font = `${fontSize * scale}px ${fontFamily}`;
-
-      while (ctx.measureText(newText).width > maxWidth && fontSize > 5.2) {
-        fontSize -= 0.4;
-        ctx.font = `${fontSize * scale}px ${fontFamily}`;
-      }
+      // Keep the original PDF text size. Only horizontal fitting is used when
+      // replacement text is longer than the selected text run.
+      const fontSize = Math.max(5, edit.fontSize || 10);
+      const fontFamily = edit.fontFamily || "Arial, Helvetica, sans-serif";
+      const maxWidth = Math.max(8, edit.rect.w * scale - 2 * scale);
 
       ctx.save();
       ctx.beginPath();
-      ctx.rect(edit.rect.x * scale, edit.rect.y * scale, edit.rect.w * scale, edit.rect.h * scale);
-      ctx.clip();
-      ctx.fillText(
-        newText,
-        (edit.rect.x + 2) * scale,
-        (edit.rect.y + edit.rect.h / 2) * scale,
-        maxWidth
+      ctx.rect(
+        Math.max(0, edit.rect.x * scale - 1 * scale),
+        Math.max(0, edit.rect.y * scale - 1 * scale),
+        Math.min(record.editCanvas.width, edit.rect.w * scale + 2 * scale),
+        Math.min(record.editCanvas.height, edit.rect.h * scale + 2 * scale)
       );
+      ctx.clip();
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = edit.inkColor || "#171717";
+      ctx.font = `${fontSize * scale}px ${fontFamily}`;
+
+      const baseline = Number.isFinite(edit.baseline)
+        ? edit.baseline
+        : edit.rect.y + edit.rect.h * 0.82;
+
+      // Canvas maxWidth scales the line horizontally without reducing its height.
+      ctx.fillText(newText, edit.rect.x * scale, baseline * scale, maxWidth);
       ctx.restore();
     }
   }
@@ -200,11 +234,16 @@
       const fontHeight = Math.hypot(tx[2], tx[3]);
       if (!Number.isFinite(fontHeight) || fontHeight < 2) continue;
 
+      const fontStyle = textContent.styles && textContent.styles[item.fontName]
+        ? textContent.styles[item.fontName]
+        : {};
+      const detectedFont = resolvePdfFont(fontStyle.fontFamily);
       const rect = {
         x: Math.max(0, tx[4]),
         y: Math.max(0, tx[5] - fontHeight * 1.03),
         w: Math.max(3, item.width),
-        h: Math.max(4, fontHeight * 1.28)
+        h: Math.max(4, fontHeight * 1.28),
+        baseline: tx[5]
       };
       rect.w = Math.min(rect.w, Math.max(0, baseViewport.width - rect.x));
       rect.h = Math.min(rect.h, Math.max(0, baseViewport.height - rect.y));
@@ -221,7 +260,7 @@
       hit.style.width = `${Math.max(4, rect.w * displayScale)}px`;
       hit.style.height = `${Math.max(5, rect.h * displayScale)}px`;
       hit.addEventListener("click", () => {
-        selectText(pageNumber - 1, rect, item.str, fontHeight * 0.88, hit);
+        selectText(pageNumber - 1, rect, item.str, fontHeight, detectedFont, hit);
       });
       hitLayer.appendChild(hit);
       record.hitButtons.push(hit);
@@ -284,11 +323,16 @@
     const pageRecord = pageRecords[selected.pageIndex];
     if (!pageRecord) return;
 
+    const chosenFont = fontChoice.value === "auto"
+      ? selected.fontFamily
+      : fontChoice.value;
     pageRecord.edits.push({
       rect: { ...selected.rect },
       text,
       fontSize: selected.fontSize,
-      fontFamily: fontChoice.value || "Arial"
+      baseline: selected.rect.baseline,
+      fontFamily: chosenFont || "Arial, Helvetica, sans-serif",
+      inkColor: sampleInkColor(pageRecord, selected.rect)
     });
 
     if (selectedHit) selectedHit.classList.add("edited");
