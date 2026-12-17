@@ -214,6 +214,7 @@
       hit.type = "button";
       hit.className = "text-hit";
       hit.title = item.str;
+      hit.setAttribute("data-rect", JSON.stringify(rect));
       hit.setAttribute("aria-label", `Select text: ${item.str}`);
       hit.style.left = `${rect.x * displayScale}px`;
       hit.style.top = `${rect.y * displayScale}px`;
@@ -408,17 +409,4 @@
     }
   });
 
-  // Keep each selectable text box's PDF-space coordinates for responsive resizing.
-  const originalRenderPage = renderPage;
-  renderPage = async function patchedRenderPage(pageNumber) {
-    await originalRenderPage(pageNumber);
-    const record = pageRecords[pageRecords.length - 1];
-    for (const hit of record.hitButtons) {
-      const itemText = hit.title;
-      const pageIndex = pageNumber - 1;
-      const matching = record.hitButtons.indexOf(hit);
-      const rect = record._hitRects && record._hitRects[matching];
-      if (rect) hit.setAttribute("data-rect", JSON.stringify(rect));
-    }
-  };
 })();
