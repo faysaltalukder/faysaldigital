@@ -20,8 +20,8 @@ PDF files are read and processed in the browser. The application does not upload
 - Scanned/image-only PDFs are not supported because OCR is not included.
 - Selection follows text chunks reported by PDF.js; a click may select a whole word, phrase, or line rather than an individual character.
 - The exported pages are flattened into images so the old text is not left underneath the white replacement area. As a result, text in the exported PDF is not searchable or selectable.
-- Replaced text uses a standard font (Arial by default) and may not exactly match the original font.
-- White redaction blocks work best on pages with a plain white background. Complex layouts, colored backgrounds, text over images, and very large documents may need manual review.
+- The editor uses the font-family hints exposed by PDF.js and preserves the detected text height and baseline where possible. Font substitution can still occur because browser fonts are not necessarily the same as fonts embedded in the source PDF.
+- Replacement text is kept at the detected font height; longer replacement strings may be horizontally fitted into the selected text width. White redaction blocks work best on plain white backgrounds. Complex layouts, colored backgrounds, text over images, and very long replacements may need manual review.
 - Password-protected and damaged PDFs may fail to open.
 - Maximum file size: 50 MB. Maximum length: 80 pages.
 
