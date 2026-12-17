@@ -29,7 +29,7 @@ Render's free web services may sleep after periods without traffic, so the first
 - `/edit` receives the original PDF and a set of selected span IDs. It reopens the original document, adds transparent redaction annotations (`fill=False`), removes text only (`images=0`, `graphics=0`, `text=0`), and inserts replacement text as PDF vector text.
 - The processor reuses the page's original font resource where available and where it supports every replacement character. If not, it uses a style-matched Base-14 fallback and reports a warning.
 - It never rasterizes the page. Output text remains selectable and the original PDF page graphics and images are preserved wherever they do not overlap redacted text.
-- Uploads are held in memory only; the service does not save source or output PDFs to disk or a database.
+- Accepted uploads (up to 20 MB) are kept in memory during processing; the API does not persist source or output PDFs to a database or permanent disk.
 
 ## Current limitations
 
