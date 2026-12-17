@@ -11,11 +11,15 @@ import pymupdf
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from starlette.formparsers import MultiPartParser
 
 APP_VERSION = "2.0.0"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 60
 MAX_EDITS = 100
+
+# Keep accepted upload files in memory; the endpoint rejects files above this cap.
+MultiPartParser.spool_max_size = MAX_FILE_BYTES + 1
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
