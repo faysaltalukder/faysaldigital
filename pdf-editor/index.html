@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f7f5f0">
   <meta name="description" content="A private, browser-based PDF editor for replacing or removing English text from PDF pages.">
   <title>PDF Text Editor — Faysal Digital</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261217-uploadfix1">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script defer src="./config.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./config.js?v=20261217-uploadfix1"></script>
+  <script defer src="./app.js?v=20261217-uploadfix1"></script>
 </head>
 <body>
   <header class="topbar">
@@ -31,9 +31,9 @@
       <div class="upload-symbol" aria-hidden="true">↑</div>
       <div class="upload-copy">
         <h2>Open a PDF to get started</h2>
-        <p>Choose a PDF from your computer. It is previewed in your browser and sent to the temporary processing service only when the service is available.</p>
+        <p>Choose a PDF from your computer. The file opens for preview in your browser; text editing needs the online processing service.</p>
       </div>
-      <button class="primary-button file-button" id="chooseFileButton" type="button">Choose PDF</button>
+      <label class="primary-button file-button" for="fileInput">Choose PDF</label>
       <input id="fileInput" class="file-input-hidden" type="file" accept=".pdf,application/pdf">
       <p class="drop-hint">or drag and drop a PDF here</p>
     </section>
